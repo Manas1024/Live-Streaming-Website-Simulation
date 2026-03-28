@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>StreamPulse — Live</title>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;900&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0a0a0f;
+      --surface: #111118;
+      --surface2: #18181f;
+      --border: #222230;
+      --accent: #e8352a;
+      --accent2: #ff6b35;
+      --text: #e8e8f0;
+      --muted: #6b6b80;
+      --chat-bg: #0e0e14;
+      --online: #2dff7f;
+      --gold: #f5c518;
+    }
+    html, body { height:100%; background:var(--bg); color:var(--text); font-family:'DM Sans',sans-serif; overflow-x:hidden; }
+
+    /* ── NAV ── */
+    nav {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:0 24px; height:54px;
+      background:var(--surface); border-bottom:1px solid var(--border);
+      position:sticky; top:0; z-index:100;
+    }
+    .nav-logo {
+      font-family:'Barlow Condensed',sans-serif; font-size:26px; font-weight:900; letter-spacing:1px;
+      background:linear-gradient(135deg,var(--accent),var(--accent2));
+      -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    }
+    .nav-live-pill {
+      display:flex; align-items:center; gap:6px;
+      background:var(--accent); border-radius:4px;
+      padding:4px 12px; font-size:12px; font-weight:700; letter-spacing:1.5px; color:#fff;
+    }
+    .pulse-dot { width:8px; height:8px; border-radius:50%; background:#fff; animation:pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.7)} }
+    .nav-right { display:flex; align-items:center; gap:16px; }
+    .nav-viewers { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); }
+    .viewer-dot { width:8px; height:8px; border-radius:50%; background:var(--online); animation:pulse 2s ease-in-out infinite; }
+    .nav-viewers span.count { color:var(--text); font-weight:600; }
+    .nav-avatar {
+      width:34px; height:34px; border-radius:50%;
+      background:linear-gradient(135deg,#7928ca,#e8352a);
+      display:flex; align-items:center; justify-content:center;
+      font-size:14px; font-weight:700; cursor:pointer;
+    }
+
+    /* ── PAGE GRID ── */
+    .page {
+      display:grid;
+      grid-template-columns: 1fr 360px;
+      height:calc(100vh - 54px);
+    }
+
+    /* ── LEFT COLUMN ── */
+    .left-col { display:flex; flex-direction:column; overflow-y:auto; background:var(--bg); }
+    .left-col::-webkit-scrollbar { width:4px; }
+    .left-col::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+    /* ── VIDEO WRAPPER ── */
+    .video-wrapper {
+      position:relative; width:100%; aspect-ratio:16/9;
+      background:#000; flex-shrink:0; overflow:hidden;
+    }
+    .video-wrapper iframe {
+      position:absolute; top:-60px; left:0;
+      width:100%; height:calc(100% + 120px);
+      border:none; display:block; pointer-events:none;
+    }
+
+    /* Transparent blocker — sits on top after play starts so controls stay hidden */
+    .video-blocker {
+      position:absolute; inset:0; z-index:10; background:transparent; cursor:default;
+      display:none; /* hidden until video starts */
+    }
+
+    /* ── CLICK-TO-PLAY OVERLAY ── */
+    .play-overlay {
+      position:absolute; inset:0; z-index:25;
+      background:rgba(0,0,0,0.55);
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      gap:14px; cursor:pointer; transition:background .25s;
+    }
+    .play-overlay:hover { background:rgba(0,0,0,0.38); }
+    .play-btn-circle {
+      width:72px; height:72px; border-radius:50%;
+      background:rgba(255,255,255,0.15);
+      border:3px solid rgba(255,255,255,0.8);
+      display:flex; align-items:center; justify-content:center;
+      transition:transform .2s, background .2s;
+    }
+    .play-overlay:hover .play-btn-circle { transform:scale(1.1); background:rgba(255,0,0,0.7); border-color:#fff; }
+    .play-btn-triangle {
+      width:0; height:0;
+      border-top:18px solid transparent;
+      border-bottom:18px solid transparent;
+      border-left:30px solid #fff;
+      margin-left:6px;
+    }
+    .play-overlay-label {
+      color:#fff; font-size:14px; font-weight:600;
+      letter-spacing:.5px; font-family:'DM Sans',sans-serif;
+      text-shadow:0 1px 6px rgba(0,0,0,.8);
+    }
+
+    /* ── LIVE BADGE — bottom right, exactly like YouTube Live ── */
+    .vid-live-badge {
+      position:absolute; bottom:18px; right:18px;
+      display:flex; align-items:center; gap:7px;
+      background:var(--accent); border-radius:5px;
+      padding:6px 14px; font-family:'Barlow Condensed',sans-serif;
+      font-size:16px; font-weight:700; letter-spacing:2px; color:#fff;
+      z-index:20; pointer-events:none;
+      box-shadow:0 2px 16px rgba(232,53,42,.55);
+    }
+
+    /* viewer count overlay — bottom left */
+    .vid-viewer-badge {
+      position:absolute; bottom:18px; left:18px;
+      display:flex; align-items:center; gap:6px;
+      background:rgba(0,0,0,.65); border-radius:5px;
+      padding:5px 11px; font-size:13px; font-weight:600; color:#fff;
+      z-index:20; pointer-events:none;
+    }
+
+    /* ── YOUTUBE LIVE PROGRESS BAR ── */
+    .yt-live-bar {
+      position:absolute; bottom:0; left:0; right:0; height:48px;
+      z-index:20; pointer-events:none;
+      background:linear-gradient(to top, rgba(0,0,0,0.80) 0%, transparent 100%);
+      display:flex; flex-direction:column; justify-content:flex-end;
+    }
+    .yt-progress-track {
+      position:relative; width:100%; height:3px;
+      background:rgba(255,255,255,0.25);
+    }
+    .yt-progress-fill {
+      position:absolute; left:0; top:0; bottom:0;
+      background:#ff0000; width:97%;
+    }
+    .yt-progress-thumb {
+      position:absolute; top:50%; left:97%;
+      transform:translate(-50%,-50%);
+      width:13px; height:13px; border-radius:50%;
+      background:#ff0000; opacity:0; transition:opacity .15s;
+    }
+    .yt-progress-track:hover .yt-progress-thumb { opacity:1; }
+    .yt-bar-bottom {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:0 10px 5px 10px; margin-top:4px;
+    }
+    .yt-bar-left { display:flex; align-items:center; gap:8px; }
+    .yt-live-chip {
+      background:#ff0000; color:#fff;
+      font-size:11px; font-weight:700; letter-spacing:.6px;
+      padding:2px 7px; border-radius:2px; font-family:'DM Sans',sans-serif;
+    }
+    .yt-live-chip.grey { background:rgba(255,255,255,0.28); }
+    .yt-watch-live-label {
+      color:rgba(255,255,255,0.85); font-size:12px; font-family:'DM Sans',sans-serif;
+    }
+    .yt-bar-right { display:flex; align-items:center; gap:10px; }
+    .yt-vol-icon { color:#fff; font-size:16px; line-height:1; }
+
+    /* buffering */
+    .buffering-overlay {
+      position:absolute; inset:0; background:rgba(0,0,0,.88);
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      gap:14px; z-index:30; opacity:0; pointer-events:none; transition:opacity .4s;
+    }
+    .buffering-overlay.show { opacity:1; pointer-events:auto; }
+    .spinner {
+      width:48px; height:48px; border:3px solid rgba(255,255,255,.1);
+      border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite;
+    }
+    @keyframes spin { to{transform:rotate(360deg)} }
+    .buffering-overlay p { font-size:14px; color:var(--muted); }
+
+    /* ── STREAM INFO ── */
+    .stream-info {
+      padding:16px 20px; background:var(--surface);
+      border-bottom:1px solid var(--border); flex-shrink:0;
+    }
+    .stream-title {
+      font-family:'Barlow Condensed',sans-serif;
+      font-size:22px; font-weight:700; line-height:1.2; margin-bottom:12px;
+    }
+    .stream-meta { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+    .streamer-info { display:flex; align-items:center; gap:10px; }
+    .streamer-avatar {
+      width:38px; height:38px; border-radius:50%;
+      background:linear-gradient(135deg,#2563eb,var(--accent));
+      display:flex; align-items:center; justify-content:center;
+      font-size:16px; font-weight:700;
+    }
+    .streamer-name { font-size:14px; font-weight:600; }
+    .streamer-tag { font-size:12px; color:var(--muted); }
+    .meta-divider { width:1px; height:28px; background:var(--border); }
+    .meta-stat { text-align:center; }
+    .meta-stat-val { font-family:'Barlow Condensed',sans-serif; font-size:18px; font-weight:700; display:block; }
+    .meta-stat-lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; }
+    .meta-stat-val.green { color:var(--online); }
+    .meta-stat-val.red { color:var(--accent); }
+    .tags { display:flex; gap:6px; margin-left:auto; flex-wrap:wrap; }
+    .tag {
+      padding:3px 10px; border-radius:20px; font-size:11px; font-weight:600;
+      background:var(--surface2); color:var(--muted); border:1px solid var(--border);
+    }
+
+    /* ── STATS ── */
+    .below-section { padding:18px 20px; }
+    .section-label {
+      font-family:'Barlow Condensed',sans-serif; font-size:15px; font-weight:700;
+      letter-spacing:.5px; margin-bottom:12px; color:var(--muted); text-transform:uppercase;
+    }
+    .stats-row { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:20px; }
+    .stat-card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 10px; text-align:center; }
+    .stat-card-val {
+      font-family:'Barlow Condensed',sans-serif; font-size:26px; font-weight:900; display:block;
+      background:linear-gradient(135deg,var(--accent),var(--accent2));
+      -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    }
+    .stat-card-lbl { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin-top:4px; }
+    .viewer-bar { display:flex; gap:10px; flex-wrap:wrap; }
+    .viewer-card {
+      display:flex; align-items:center; gap:8px;
+      background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:8px 14px;
+    }
+    .viewer-card-avatar { width:30px; height:30px; border-radius:50%; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+    .viewer-card-name { font-size:13px; font-weight:500; }
+    .viewer-card-badge { font-size:10px; color:var(--muted); }
+
+    /* ── CHAT ── */
+    .chat-panel {
+      display:flex; flex-direction:column; background:var(--chat-bg);
+      border-left:1px solid var(--border); overflow:hidden; height:100%;
+    }
+    .chat-header {
+      padding:14px 16px; border-bottom:1px solid var(--border);
+      display:flex; align-items:center; justify-content:space-between; flex-shrink:0;
+    }
+    .chat-title { font-family:'Barlow Condensed',sans-serif; font-size:17px; font-weight:700; letter-spacing:.5px; }
+    .chat-live-count { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); }
+    .chat-messages {
+      flex:1; overflow-y:auto; padding:12px 14px;
+      display:flex; flex-direction:column; gap:10px; scroll-behavior:smooth;
+    }
+    .chat-messages::-webkit-scrollbar { width:4px; }
+    .chat-messages::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+    .chat-msg { display:flex; gap:8px; animation:msgIn .25s ease; }
+    @keyframes msgIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+    .msg-avatar { width:28px; height:28px; border-radius:50%; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:2px; }
+    .msg-body { flex:1; }
+    .msg-name { font-size:12px; font-weight:600; margin-bottom:2px; display:flex; align-items:center; gap:5px; }
+    .msg-badge { font-size:9px; padding:1px 5px; border-radius:3px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; }
+    .badge-mod { background:#22c55e22; color:#22c55e; border:1px solid #22c55e44; }
+    .badge-sub { background:#8b5cf622; color:#a78bfa; border:1px solid #8b5cf644; }
+    .badge-vip { background:#f5c51822; color:var(--gold); border:1px solid #f5c51844; }
+    .msg-text { font-size:13px; color:#c8c8d8; line-height:1.5; }
+    .msg-time { font-size:10px; color:var(--muted); margin-top:2px; }
+    .chat-system {
+      text-align:center; font-size:11px; color:var(--muted);
+      padding:6px 12px; background:var(--surface2); border-radius:6px; border:1px solid var(--border);
+    }
+    .chat-input-area { padding:12px 14px; border-top:1px solid var(--border); flex-shrink:0; }
+    .chat-input-row {
+      display:flex; gap:8px; align-items:center;
+      background:var(--surface2); border:1px solid var(--border);
+      border-radius:8px; padding:8px 12px; transition:border-color .2s;
+    }
+    .chat-input-row:focus-within { border-color:var(--accent); }
+    .chat-input-row input { flex:1; background:transparent; border:none; outline:none; font-size:13px; color:var(--text); font-family:'DM Sans',sans-serif; }
+    .chat-input-row input::placeholder { color:var(--muted); }
+    .send-btn {
+      background:var(--accent); border:none; border-radius:6px;
+      padding:6px 14px; color:#fff; font-size:13px; font-weight:600;
+      cursor:pointer; transition:background .2s; font-family:'DM Sans',sans-serif;
+    }
+    .send-btn:hover { background:var(--accent2); }
+    .chat-footer-note { font-size:11px; color:var(--muted); margin-top:8px; text-align:center; }
+
+    /* ── COUNTDOWN ── */
+    #countdown-screen {
+      position:fixed; inset:0; z-index:200; background:#000;
+      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px;
+      transition:opacity .8s;
+    }
+    #countdown-screen.hide { opacity:0; pointer-events:none; }
+    .cd-logo {
+      font-family:'Barlow Condensed',sans-serif; font-size:52px; font-weight:900; letter-spacing:2px;
+      background:linear-gradient(135deg,var(--accent),var(--accent2));
+      -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    }
+    .cd-sub { font-size:15px; color:var(--muted); letter-spacing:1px; }
+    .cd-number {
+      font-family:'Barlow Condensed',sans-serif; font-size:100px; font-weight:900;
+      background:linear-gradient(135deg,#fff,var(--accent));
+      -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+      animation:cdPop .6s ease;
+    }
+    @keyframes cdPop { from{transform:scale(1.4);opacity:0} to{transform:scale(1);opacity:1} }
+    .cd-bar { width:300px; height:4px; background:var(--border); border-radius:2px; overflow:hidden; }
+    .cd-bar-fill { height:100%; background:linear-gradient(90deg,var(--accent),var(--accent2)); border-radius:2px; transition:width .9s linear; }
+    .cd-msg { font-size:14px; color:var(--muted); }
+
+    /* ── RESPONSIVE ── */
+    @media(max-width:960px){
+      .page { grid-template-columns:1fr; height:auto; }
+      .chat-panel { height:460px; border-left:none; border-top:1px solid var(--border); }
+      .stats-row { grid-template-columns:repeat(2,1fr); }
+      .tags { margin-left:0; margin-top:8px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- COUNTDOWN -->
+<div id="countdown-screen">
+  <div class="cd-logo">StreamPulse</div>
+  <div class="cd-sub">LIVE SESSION STARTING IN</div>
+  <div class="cd-number" id="cd-num">5</div>
+  <div class="cd-bar"><div class="cd-bar-fill" id="cd-fill" style="width:100%"></div></div>
+  <div class="cd-msg">🔴 &nbsp;Connecting to stream…</div>
+</div>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-logo">StreamPulse</div>
+  <div class="nav-live-pill"><div class="pulse-dot"></div>LIVE</div>
+  <div class="nav-right">
+    <div class="nav-viewers">
+      <div class="viewer-dot"></div>
+      <span class="count" id="nav-count">1.3K</span>&nbsp;watching
+    </div>
+    <div class="nav-avatar">U</div>
+  </div>
+</nav>
+
+<div class="page">
+
+  <!-- LEFT -->
+  <div class="left-col">
+
+    <!-- VIDEO — no controls, pure live look -->
+    <div class="video-wrapper">
+      <!--
+        Key tricks to remove all YouTube UI:
+        1. controls=0  — hides controls bar
+        2. disablekb=1 — disables keyboard shortcuts
+        3. iframe shifted up/down to clip YouTube's top title bar & bottom progress bar
+        4. .video-blocker div sits on top — prevents any mouse interaction with iframe
+      -->
+      <iframe
+        id="yt-iframe"
+        src="https://www.youtube.com/embed/pMaOKmqfKEE?autoplay=0&mute=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&loop=1&playlist=pMaOKmqfKEE&enablejsapi=1&origin=null"
+        allow="autoplay; fullscreen; encrypted-media"
+        allowfullscreen
+        frameborder="0"
+      ></iframe>
+
+      <!-- Click-to-play overlay — required by browsers to allow sound on autoplay -->
+      <div class="play-overlay" id="play-overlay" onclick="startVideo()">
+        <div class="play-btn-circle"><div class="play-btn-triangle"></div></div>
+        <div class="play-overlay-label">🔴 LIVE — Click to Watch with Sound</div>
+      </div>
+
+      <!-- Blocks all YouTube controls from being clicked (shown after play starts) -->
+      <div class="video-blocker" id="video-blocker" onclick="handleVideoClick()"></div>
+
+      <!-- LIVE badge — bottom RIGHT like real YouTube Live -->
+      <div class="vid-live-badge">
+        <div class="pulse-dot"></div>
+        LIVE
+      </div>
+
+      <!-- viewer count — bottom LEFT -->
+      <div class="vid-viewer-badge">
+        <div class="viewer-dot" style="width:7px;height:7px;"></div>
+        <span id="vid-viewer-count">1.3K watching</span>
+      </div>
+
+      <!-- YouTube Live-style progress bar -->
+      <div class="yt-live-bar" id="yt-live-bar">
+        <div class="yt-bar-bottom">
+          <div class="yt-bar-left">
+            <span class="yt-live-chip" id="yt-live-chip">● LIVE</span>
+            <span class="yt-watch-live-label" id="yt-watch-label" style="display:none">Watch live</span>
+          </div>
+          <div class="yt-bar-right">
+            <span class="yt-vol-icon">🔊</span>
+          </div>
+        </div>
+        <div class="yt-progress-track" id="yt-track">
+          <div class="yt-progress-fill" id="yt-fill"></div>
+          <div class="yt-progress-thumb" id="yt-thumb"></div>
+        </div>
+      </div>
+
+      <!-- buffering overlay -->
+      <div class="buffering-overlay" id="buffering">
+        <div class="spinner"></div>
+        <p>Buffering stream…</p>
+      </div>
+    </div>
+
+    <!-- STREAM INFO -->
+    <div class="stream-info">
+      <div class="stream-title">🚀 Building the Future of AI-Powered Products</div>
+      <div class="stream-meta">
+        <div class="streamer-info">
+          <div class="streamer-avatar">A</div>
+          <div>
+            <div class="streamer-name">AI PM Session</div>
+            <div class="streamer-tag">@aiproductlive · Streaming Now</div>
+          </div>
+        </div>
+        <div class="meta-divider"></div>
+        <div class="meta-stat">
+          <span class="meta-stat-val green" id="live-viewers">1.3K</span>
+          <span class="meta-stat-lbl">Live Viewers</span>
+        </div>
+        <div class="meta-divider"></div>
+        <div class="meta-stat">
+          <span class="meta-stat-val" id="peak-viewers">3.9K</span>
+          <span class="meta-stat-lbl">Peak</span>
+        </div>
+        <div class="meta-divider"></div>
+        <div class="meta-stat">
+          <span class="meta-stat-val red" id="likes-count">428</span>
+          <span class="meta-stat-lbl">❤️ Likes</span>
+        </div>
+        <div class="tags">
+          <span class="tag">AI</span>
+          <span class="tag">Product</span>
+          <span class="tag">Live</span>
+          <span class="tag">Tech</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- STATS + VIEWERS -->
+    <div class="below-section">
+      <div class="section-label">Stream Stats</div>
+      <div class="stats-row">
+        <div class="stat-card"><span class="stat-card-val" id="stat-viewers">1.3K</span><div class="stat-card-lbl">Watching Now</div></div>
+        <div class="stat-card"><span class="stat-card-val" id="stat-duration">00:00</span><div class="stat-card-lbl">Duration</div></div>
+        <div class="stat-card"><span class="stat-card-val" id="stat-msgs">0</span><div class="stat-card-lbl">Chat Messages</div></div>
+        <div class="stat-card"><span class="stat-card-val" id="stat-likes">428</span><div class="stat-card-lbl">Reactions</div></div>
+      </div>
+      <div class="section-label">Active Viewers</div>
+      <div class="viewer-bar" id="viewer-bar"></div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT: CHAT -->
+  <div class="chat-panel">
+    <div class="chat-header">
+      <span class="chat-title">💬 Live Chat</span>
+      <div class="chat-live-count">
+        <div class="viewer-dot" style="width:6px;height:6px;"></div>
+        <span id="chat-user-count">1.3K</span> users
+      </div>
+    </div>
+    <div class="chat-messages" id="chat-messages">
+      <div class="chat-system">Welcome to the live stream! 🎉</div>
+    </div>
+    <div class="chat-input-area">
+      <div class="chat-input-row">
+        <input type="text" id="chat-input" placeholder="Send a message…" maxlength="200"/>
+        <button class="send-btn" onclick="sendUserMessage()">Send</button>
+      </div>
+      <div class="chat-footer-note">Be respectful · No spam</div>
+    </div>
+  </div>
+
+</div><!-- /page -->
+
+<script>
+/* ── COUNTDOWN ── */
+(function(){
+  const screen=document.getElementById('countdown-screen');
+  const numEl=document.getElementById('cd-num');
+  const fill=document.getElementById('cd-fill');
+  let n=5;
+  function tick(){
+    numEl.textContent=n;
+    fill.style.width=(n/5*100)+'%';
+    numEl.style.animation='none'; void numEl.offsetWidth; numEl.style.animation='cdPop .6s ease';
+    if(n<=0){ screen.classList.add('hide'); setTimeout(()=>screen.style.display='none',900); return; }
+    n--; setTimeout(tick,1000);
+  }
+  tick();
+})();
+
+/* ── LIVE TIMER (stat card only) ── */
+const startTime=Date.now();
+setInterval(()=>{
+  const e=Math.floor((Date.now()-startTime)/1000);
+  document.getElementById('stat-duration').textContent=
+    String(Math.floor(e/60)).padStart(2,'0')+':'+String(e%60).padStart(2,'0');
+},1000);
+
+/* ── VIEWERS ── */
+let viewers=1300,peak=3900,likes=428,msgCount=0;
+function randInt(a,b){return Math.floor(Math.random()*(b-a+1))+a;}
+function fmt(n){return n>=1000?(n/1000).toFixed(1)+'K':n.toString();}
+function updateViewers(){
+  viewers+=randInt(-18,22); viewers=Math.max(900,viewers);
+  peak=Math.max(peak,viewers); likes+=randInt(0,3);
+  const v=fmt(viewers);
+  ['nav-count','live-viewers','stat-viewers'].forEach(id=>document.getElementById(id).textContent=v);
+  document.getElementById('vid-viewer-count').textContent=v+' watching';
+  document.getElementById('peak-viewers').textContent=fmt(peak);
+  ['likes-count','stat-likes'].forEach(id=>document.getElementById(id).textContent=fmt(likes));
+  document.getElementById('chat-user-count').textContent=v;
+}
+setInterval(updateViewers,3500);
+
+/* ── BUFFERING ── */
+function triggerBuffer(){
+  const buf=document.getElementById('buffering');
+  buf.classList.add('show');
+  setTimeout(()=>buf.classList.remove('show'),randInt(1400,2600));
+}
+setTimeout(triggerBuffer,7000);
+setInterval(()=>triggerBuffer(),randInt(45000,75000));
+
+/* ── YOUTUBE LIVE PROGRESS BAR ── */
+(function(){
+  const fill = document.getElementById('yt-fill');
+  const thumb = document.getElementById('yt-thumb');
+  const chip = document.getElementById('yt-live-chip');
+  const watchLabel = document.getElementById('yt-watch-label');
+  let pct = 97; // starts near edge (live)
+  let isLiveEdge = true;
+
+  function setPos(p){
+    fill.style.width = p + '%';
+    thumb.style.left = p + '%';
+  }
+
+  // Slowly creep toward 100% to simulate live edge
+  setInterval(()=>{
+    if(isLiveEdge){
+      pct = Math.min(99.5, pct + 0.03);
+      setPos(pct);
+    }
+  }, 200);
+
+  // Occasionally drift slightly back (buffer fluctuation)
+  setInterval(()=>{
+    if(isLiveEdge && Math.random() > 0.7){
+      pct = Math.max(94, pct - (Math.random() * 1.5));
+      setPos(pct);
+    }
+  }, 4000);
+})();
+
+
+/* ── VIDEO PLAY — YouTube IFrame API ── */
+var ytPlayer;
+function onYouTubeIframeAPIReady(){
+  ytPlayer = new YT.Player('yt-iframe', {
+    events:{
+      'onReady': function(e){
+        // Pre-buffered and ready — waiting for user click
+      }
+    }
+  });
+}
+(function(){
+  var tag=document.createElement('script');
+  tag.src='https://www.youtube.com/iframe_api';
+  document.head.appendChild(tag);
+})();
+
+function startVideo(){
+  document.getElementById('play-overlay').style.display='none';
+  document.getElementById('video-blocker').style.display='block';
+  if(ytPlayer && typeof ytPlayer.playVideo==='function'){
+    ytPlayer.unMute();
+    ytPlayer.setVolume(80);
+    ytPlayer.playVideo();
+  } else {
+    // Fallback: swap src with autoplay=1 after user gesture grants sound permission
+    const iframe=document.getElementById('yt-iframe');
+    iframe.src='https://www.youtube.com/embed/pMaOKmqfKEE?autoplay=1&mute=0&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&loop=1&playlist=pMaOKmqfKEE&enablejsapi=1';
+  }
+}
+
+function handleVideoClick(){ /* intentionally empty — no seeking on live */ }
+
+/* ── VIEWER CARDS ── */
+[{name:'AlexT',color:'#7928ca'},{name:'Meera',color:'#e8352a'},{name:'DevK',color:'#2563eb'},
+ {name:'Noor',color:'#22c55e'},{name:'Riya',color:'#f5c518'},{name:'Sam',color:'#06b6d4'},
+ {name:'Priya',color:'#ec4899'},{name:'AJ',color:'#f97316'}].forEach(v=>{
+  const c=document.createElement('div'); c.className='viewer-card';
+  c.innerHTML=`<div class="viewer-card-avatar" style="background:${v.color}22;color:${v.color}">${v.name[0]}</div>
+    <div><div class="viewer-card-name">${v.name}</div><div class="viewer-card-badge">Viewer</div></div>`;
+  document.getElementById('viewer-bar').appendChild(c);
+});
+
+/* ── CHAT ── */
+const msgs=[
+  {name:'AlexT',color:'#7928ca',badge:'mod',text:'This is such a great live session! 🔥'},
+  {name:'Meera',color:'#e8352a',badge:'sub',text:'Love how they explained the roadmap strategy 🚀'},
+  {name:'DevK',color:'#2563eb',badge:null,text:'Can you share the slide deck after the session?'},
+  {name:'Noor',color:'#22c55e',badge:'vip',text:'The AI product framework they showed is 🔥🔥🔥'},
+  {name:'Riya',color:'#f5c518',badge:'sub',text:'First time joining live — absolutely worth it!'},
+  {name:'Sam',color:'#06b6d4',badge:null,text:'Great insight on user research for AI tools 👏'},
+  {name:'Priya',color:'#ec4899',badge:null,text:'When does the Q&A start?'},
+  {name:'AJ',color:'#f97316',badge:'mod',text:'Everyone drop a 🚀 if you are enjoying this!'},
+  {name:'KiranV',color:'#a78bfa',badge:null,text:'🚀🚀🚀🚀'},
+  {name:'ZaraL',color:'#34d399',badge:'sub',text:'The live demo really tied everything together'},
+  {name:'TomW',color:'#fb923c',badge:null,text:'Will this be uploaded later on YouTube?'},
+  {name:'AlexT',color:'#7928ca',badge:'mod',text:'Yes @TomW it will be available within 24 hours!'},
+  {name:'Meera',color:'#e8352a',badge:'sub',text:'Amazing content as always ❤️'},
+  {name:'DevK',color:'#2563eb',badge:null,text:'The part about stakeholder alignment was key 💡'},
+  {name:'Noor',color:'#22c55e',badge:'vip',text:"Dropped into this randomly and now I can't leave 😄"},
+  {name:'Sam',color:'#06b6d4',badge:null,text:'This stream should be mandatory for all PMs lol'},
+  {name:'Priya',color:'#ec4899',badge:null,text:'How many are watching right now??'},
+  {name:'Riya',color:'#f5c518',badge:'sub',text:'1000+ for sure 🎉'},
+  {name:'AJ',color:'#f97316',badge:'mod',text:'Great questions coming in the chat, keep them coming!'},
+  {name:'ZaraL',color:'#34d399',badge:'sub',text:'This is gold content. Thank you so much 🙏'},
+];
+const chatEl=document.getElementById('chat-messages');
+let chatIdx=0;
+function nowTime(){const d=new Date();return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0');}
+function addChat(msg,isUser=false){
+  msgCount++; document.getElementById('stat-msgs').textContent=msgCount;
+  const div=document.createElement('div'); div.className='chat-msg';
+  const badge=msg.badge?`<span class="msg-badge badge-${msg.badge}">${msg.badge}</span>`:'';
+  div.innerHTML=`
+    <div class="msg-avatar" style="background:${msg.color}22;color:${msg.color}">${msg.name[0]}</div>
+    <div class="msg-body">
+      <div class="msg-name" style="color:${isUser?'#60a5fa':msg.color}">${msg.name} ${badge}</div>
+      <div class="msg-text">${msg.text}</div>
+      <div class="msg-time">${nowTime()}</div>
+    </div>`;
+  chatEl.appendChild(div); chatEl.scrollTop=chatEl.scrollHeight;
+  if(chatEl.children.length>80) chatEl.removeChild(chatEl.children[1]);
+}
+function autoChat(){ addChat(msgs[chatIdx++%msgs.length]); setTimeout(autoChat,randInt(1800,4200)); }
+setTimeout(autoChat,6500);
+function sendUserMessage(){
+  const inp=document.getElementById('chat-input');
+  const text=inp.value.trim(); if(!text) return;
+  addChat({name:'You',color:'#60a5fa',badge:null,text},true); inp.value='';
+}
+document.getElementById('chat-input').addEventListener('keydown',e=>{if(e.key==='Enter')sendUserMessage();});
+const sysMsgs=['🎉 500 new viewers joined!','🔥 Stream is trending!','👏 1K reactions reached!','📌 Pinned: Q&A starts in 10 min','🚀 Thanks for 2K views!'];
+let sysIdx=0;
+function addSystem(){
+  const div=document.createElement('div'); div.className='chat-system';
+  div.textContent=sysMsgs[sysIdx++%sysMsgs.length];
+  chatEl.appendChild(div); chatEl.scrollTop=chatEl.scrollHeight;
+  setTimeout(addSystem,randInt(25000,45000));
+}
+setTimeout(addSystem,22000);
+</script>
+</body>
+</html>
